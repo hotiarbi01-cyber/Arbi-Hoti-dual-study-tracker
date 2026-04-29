@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow write: if false;
+    }
+
+    match /hours/{hourId} {
+      // Coordinator can read all.
+      allow read: if signedIn() && userRole() == 'coordinator';
+
+      // Student can read only own docs.
+      allow read: if signedIn() && userRole() == 'student' && resource.data.studentId == request.auth.uid;
+
+      // Instructor can read docs assigned to them.
+      allow read: if signedIn() && userRole() == 'instructor' && resource.data.instructorId == request.auth.uid;
+
+      // Students create own entries, instructors/coordinator update status/comments.
+      allow create: if signedIn() && userRole() == 'student' && request.resource.data.studentId == request.auth.uid;
+      allow update: if signedIn() && (userRole() == 'instructor' || userRole() == 'coordinator');
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
